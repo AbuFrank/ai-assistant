@@ -1,0 +1,67 @@
+services:
+  ollama_assistant:
+    image: ollama/ollama:latest
+    container_name: ollama_assistant
+    ports:
+      - "11435:11434"
+    volumes:
+      - ollama_assistant:/root/.ollama
+      - ~/ai/models:/root/.ollama/models
+      - /usr/lib/libcuda.so.1:/usr/lib/x86_64-linux-gnu/libcuda.so.1
+      - /opt/cuda/targets/x86_64-linux/lib/libcudart.so.12:/usr/lib/x86_64-linux-gnu/libcudart.so.12
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - OLLAMA_LLM_LIBRARY=cuda
+      - OLLAMA_KEEP_ALIVE=30s
+      - OLLAMA_GPU=true
+      - OLLAMA_MAX_LOADED_MODELS=1
+    restart: unless-stopped
+    networks: 
+     - assistant_net
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  assistant_server:
+    build: 
+      context: ./server
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./server:/app
+    env_file: 
+      - ./server/.env
+    ports:
+      - "3031:3031"
+    depends_on:
+      - ollama_assistant
+    networks: 
+      - assistant_net
+    restart: unless-stopped
+  
+## TODO
+# tts-service:
+#   image: python:3.11-slim
+#   container_name: tts-processor
+#   depends_on:
+#     - ollama
+#   volumes:
+#     - ./tts-output:/app/output
+#   command: |
+#     bash -c "
+#       pip install TTS requests && 
+#       echo 'TTS service ready'
+#     "
+#   restart: unless-stopped
+
+networks:
+  assistant_net:
+    driver: bridge
+
+volumes:
+  ollama_assistant:

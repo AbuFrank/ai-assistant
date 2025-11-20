@@ -1,0 +1,6 @@
+node_modules
+/old
+/outputs
+/node-back
+*.env
+todo.txt

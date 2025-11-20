@@ -1,0 +1,23 @@
+FROM node:20-alpine
+WORKDIR /app
+
+# Copy manifests first for better layer caching
+COPY package*.json ./
+RUN npm i --package-lock-only && npm ci
+
+# Copy source code
+COPY . .
+
+ENV NODE_ENV=development
+ENV PORT=3031
+EXPOSE 3031
+
+# Create non-root user for security
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nextjs -u 1001
+
+# Switch to non-root user
+USER nextjs
+
+# Run with ts-node-dev or nodemon
+CMD ["npm", "run", "dev"]
