@@ -1,4 +1,4 @@
-# AI Assistant
+# AI Dev Kit
 
 After dabbling with the librechat framework for a while I decided to try my hand at a custom UI frontend with a barebones ollama ai framework. 
 
