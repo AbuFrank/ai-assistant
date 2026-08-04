@@ -17,6 +17,7 @@ const App = () => {
   const [models, setModels] = useState<string[]>([]);
   const [selectedModel, setSelectedModel] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
+  const [hasMemorySummary, setHasMemorySummary] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isNewConversationOpen, setIsNewConversationOpen] = useState(false);
 
@@ -72,6 +73,7 @@ const App = () => {
       setMessages(conversation.messages);
       setSystemPrompt(conversation.systemPrompt);
       setSelectedModel(conversation.model);
+      setHasMemorySummary(Boolean(conversation.summary));
     } catch (err) {
       setError('Error loading conversation');
       console.error('Select conversation error:', err);
@@ -95,6 +97,7 @@ const App = () => {
       setMessages(conversation.messages);
       setSystemPrompt(conversation.systemPrompt);
       setSelectedModel(conversation.model);
+      setHasMemorySummary(Boolean(conversation.summary));
     } catch (err) {
       setError('Error creating conversation');
       console.error('Create conversation error:', err);
@@ -140,6 +143,9 @@ const App = () => {
 
     try {
       await api.updateConversation(activeConversationId, { systemPrompt });
+      const conversation = await api.getConversation(activeConversationId);
+      setMessages(conversation.messages);
+      setHasMemorySummary(Boolean(conversation.summary));
     } catch (err) {
       setError('Error updating system prompt');
       console.error('Update system prompt error:', err);
@@ -166,14 +172,20 @@ const App = () => {
       await api.sendMessage(activeConversationId, text, selectedModel);
       const conversation = await api.getConversation(activeConversationId);
       setMessages(conversation.messages);
+      setHasMemorySummary(Boolean(conversation.summary));
       setConversations((prev) =>
         prev
           .map((c) => (c.id === activeConversationId ? { ...c, updated_at: conversation.updatedAt } : c))
           .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
       );
     } catch (err) {
-      setError('Error sending message');
-      console.error('Send message error:', err);
+      setInputText(text);
+      if ((err as { code?: string })?.code === 'MISSING_CONFIG') {
+        setError('Set a model and system prompt for this conversation before sending a message.');
+      } else {
+        setError('Error sending message');
+        console.error('Send message error:', err);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -189,7 +201,7 @@ const App = () => {
   return (
     <div className="app mb-6 gap-6 p-5">
       <ModeToggle />
-      <h1>Assistant</h1>
+      <h1>{import.meta.env.VITE_ASSISTANT_NAME || "Assistant"}</h1>
 
       {error && (
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
@@ -263,6 +275,7 @@ const App = () => {
                 msg={msg}
                 isLast={index === messages.length - 1}
                 showSummaryDivider={index > 0 && messages[index - 1].summarized === 1 && msg.summarized === 0}
+                dividerLabel={hasMemorySummary ? "— earlier context summarized —" : "— system prompt changed, context reset —"}
               />
             ))}
           </div>

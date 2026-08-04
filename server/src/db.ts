@@ -75,6 +75,9 @@ const stmts = {
   insertMessage: db.prepare(
     `INSERT INTO messages (conversation_id, role, content) VALUES (@conversationId, @role, @content)`
   ),
+  resetActiveMessages: db.prepare(
+    `UPDATE messages SET summarized = 1 WHERE conversation_id = ? AND summarized = 0`
+  ),
 };
 
 export function listConversations(): Omit<Conversation, "system_prompt" | "summary">[] {
@@ -132,6 +135,11 @@ export function addMessage(conversationId: number, role: "user" | "assistant", c
   const info = stmts.insertMessage.run({ conversationId, role, content });
   touchConversation(conversationId);
   return db.prepare(`SELECT * FROM messages WHERE id = ?`).get(info.lastInsertRowid) as Message;
+}
+
+export function resetConversationContext(conversationId: number): void {
+  stmts.resetActiveMessages.run(conversationId);
+  stmts.setSummary.run("", conversationId);
 }
 
 export function markSummarized(ids: number[]): void {

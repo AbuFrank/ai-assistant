@@ -58,7 +58,7 @@ const CHOSEN_MODEL = process.env.MODEL;
 const SYSTEM_PROMPT = process.env.SYSTEM_PROMPT;
 
 if (!CHOSEN_MODEL || !SYSTEM_PROMPT) {
-  throw new Error('Must include CHOSEN_MODEL and SYSTEM_PROMPT in .env')
+  console.warn('No default MODEL/SYSTEM_PROMPT set in .env — each conversation must set its own before sending messages.');
 }
 
 console.log('Starting assistant server...');
@@ -148,8 +148,8 @@ app.post("/conversations", (req: Request, res: Response) => {
 
     const conversation = db.createConversation(
       typeof name === "string" && name.trim() ? name.trim() : "New Conversation",
-      typeof model === "string" && model.trim() ? model.trim() : (CHOSEN_MODEL as string),
-      typeof systemPrompt === "string" && systemPrompt.trim() ? systemPrompt : (SYSTEM_PROMPT as string)
+      typeof model === "string" && model.trim() ? model.trim() : (CHOSEN_MODEL || ""),
+      typeof systemPrompt === "string" && systemPrompt.trim() ? systemPrompt : (SYSTEM_PROMPT || "")
     );
 
     res.status(201).json({ ...serializeConversation(conversation), messages: [] });
@@ -179,13 +179,21 @@ app.patch("/conversations/:id", (req: Request, res: Response) => {
   const id = Number(req.params.id);
   const { name, model, systemPrompt } = req.body ?? {};
 
-  const updated = db.updateConversation(id, { name, model, systemPrompt });
-
-  if (!updated) {
+  const existing = db.getConversation(id);
+  if (!existing) {
     return res.status(404).json({ error: "Conversation not found" });
   }
 
-  res.json(serializeConversation(updated));
+  db.updateConversation(id, { name, model, systemPrompt });
+
+  // A changed system prompt starts a fresh context: old turns and the memory
+  // summary were shaped by the old persona and would otherwise anchor the
+  // model against the new one.
+  if (typeof systemPrompt === "string" && systemPrompt !== existing.system_prompt) {
+    db.resetConversationContext(id);
+  }
+
+  res.json(serializeConversation(db.getConversation(id)!));
 });
 
 app.delete("/conversations/:id", (req: Request, res: Response) => {
@@ -215,6 +223,14 @@ app.post("/conversations/:id/messages", async (req: Request, res: Response) => {
     }
 
     const chosenModel = (typeof model === "string" && model.trim()) || conversation.model;
+
+    if (!chosenModel || !conversation.system_prompt.trim()) {
+      return res.status(400).json({
+        error: "MISSING_CONFIG",
+        detail: "Set a model and system prompt for this conversation before sending messages.",
+      });
+    }
+
     if (chosenModel !== conversation.model) {
       db.updateConversation(id, { model: chosenModel });
     }

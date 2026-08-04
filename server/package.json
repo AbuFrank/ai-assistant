@@ -5,7 +5,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
-    "dev": "ts-node-dev --respawn --transpile-only src/server.ts"
+    "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
+    "db:dump": "sqlite3 data/assistant.db .dump > data/dump.txt"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.2",

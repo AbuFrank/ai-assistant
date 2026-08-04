@@ -11,13 +11,17 @@ Current features include:
 - Multiple named conversations, each with their own history, model, and system prompt
 - Persistent memory: conversation history is sent to the model every turn and survives server restarts (SQLite, stored in `server/data/`)
 - Long conversations auto-summarize older turns into a running memory once they approach the model's usable context, so history doesn't get silently truncated
+- Changing a conversation's system prompt resets its active context (old turns are excluded from future prompts and marked in the UI with a "context reset" divider) so a new persona isn't biased by turns written under the old one
+- Assistant display name is configurable via `frontend/.env`
 - Quick startup and teardown
 - Simple but clean UI using [Tailwind css](https://tailwindcss.com/) and [shadcn](https://ui.shadcn.com/) components
 
 Notes:
 
 - Conversation memory tuning lives in `server/.env`: `CONTEXT_CHAR_BUDGET` (rough char budget before older turns get summarized, ~4 chars/token) and `KEEP_RECENT_MESSAGES` (turns always kept verbatim).
-- `server/data/assistant.db` is the source of truth for all conversations; back it up by copying that one file.
+- `MODEL` / `SYSTEM_PROMPT` in `server/.env` are optional defaults used only when creating a conversation without explicit values — each conversation ultimately needs its own model and system prompt before you can send messages to it, and the UI will prompt for them if missing.
+- `VITE_ASSISTANT_NAME` in `frontend/.env` sets the assistant's display name in the UI (defaults to "Assistant").
+- `server/data/assistant.db` is the source of truth for all conversations; back it up by copying that one file, or run `npm run db:dump` (from `server/`, on the host) to get a readable `server/data/dump.txt` SQL dump.
 - This is all done on a Manjaro Linux distro and has not been tested on Ubuntu.
 - The gpu accelerator is setup for Nvidia
 
@@ -29,6 +33,8 @@ docker-compose
 ```
 
 ## Installation
+
+Copy `server/.env.example` to `server/.env` and `frontend/.env.example` to `frontend/.env`, then fill in values as needed (both have optional defaults).
 
 ```bash
 docker compose up -d --build
