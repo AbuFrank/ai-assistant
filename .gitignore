@@ -4,3 +4,4 @@ node_modules
 /node-back
 *.env
 todo.txt
+/server/data

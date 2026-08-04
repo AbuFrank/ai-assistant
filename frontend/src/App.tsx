@@ -3,42 +3,54 @@ import Message from './components/ui/message';
 import { Label } from './components/ui/label';
 import { ChatForm } from './components/form/chat-form';
 import { ModeToggle } from './components/theme/mode-toggle';
-
-const API_BASE_URL = 'http://localhost:3031';
+import { ConversationList } from './components/conversations/conversation-list';
+import * as api from './lib/api';
+import type { ConversationSummary, Message as ApiMessage } from './lib/api';
 
 const App = () => {
-  const [messages, setMessages] = useState<{ role: string, content: string }[]>([]);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
+  const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [selectedModel, setSelectedModel] = useState('');
-  const [systemPrompt, setSystemPrompt] = useState('Default');
+  const [systemPrompt, setSystemPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const lastMsgRef = useRef<HTMLDivElement | null>(null);
+  const bootstrappedRef = useRef(false);
 
   // Load available models on component mount
   useEffect(() => {
-    const loadModels = async () => {
-      try {
-        const response = await fetch(`${API_BASE_URL}/models`);
-        const data = await response.json();
-
-        if (response.ok && data.models) {
-          setModels(data.models);
-          if (data.models.length > 0) {
-            setSelectedModel(data.models[1]); // Select first model by default
-          }
-        } else {
-          setError('Failed to load models');
-        }
-      } catch (err) {
+    api.getModels()
+      .then((data) => setModels(data.models || []))
+      .catch((err) => {
         setError('Error loading models');
         console.error('Models loading error:', err);
-      }
-    };
+      });
+  }, []);
 
-    loadModels();
+  // Load conversations on mount; select the most recent one, or create the first one.
+  // Guarded against StrictMode's dev-mode double-invoke, which would otherwise
+  // create two conversations and silently swap the active one out from under you.
+  useEffect(() => {
+    if (bootstrappedRef.current) return;
+    bootstrappedRef.current = true;
+
+    api.listConversations()
+      .then(async ({ conversations }) => {
+        setConversations(conversations);
+        if (conversations.length > 0) {
+          await selectConversation(conversations[0].id);
+        } else {
+          await createAndSelectConversation();
+        }
+      })
+      .catch((err) => {
+        setError('Error loading conversations');
+        console.error('Conversations loading error:', err);
+      });
   }, []);
 
   useEffect(() => {
@@ -51,84 +63,121 @@ const App = () => {
     }
   }, [messages]);
 
-  // Load initial system prompt
-  useEffect(() => {
-    const loadSystemPrompt = async () => {
-      try {
-        const response = await fetch('http://localhost:3031/system-prompt');
-        if (response.ok) {
-          const data = await response.json();
-          setSystemPrompt(data.prompt || '');
+  const selectConversation = async (id: number) => {
+    try {
+      const conversation = await api.getConversation(id);
+      setActiveConversationId(id);
+      setMessages(conversation.messages);
+      setSystemPrompt(conversation.systemPrompt);
+      setSelectedModel(conversation.model);
+    } catch (err) {
+      setError('Error loading conversation');
+      console.error('Select conversation error:', err);
+    }
+  };
+
+  const createAndSelectConversation = async (name?: string) => {
+    try {
+      const conversation = await api.createConversation({ name });
+      setConversations((prev) => [
+        {
+          id: conversation.id,
+          name: conversation.name,
+          model: conversation.model,
+          updated_at: conversation.updatedAt,
+          created_at: conversation.createdAt,
+        },
+        ...prev,
+      ]);
+      setActiveConversationId(conversation.id);
+      setMessages(conversation.messages);
+      setSystemPrompt(conversation.systemPrompt);
+      setSelectedModel(conversation.model);
+    } catch (err) {
+      setError('Error creating conversation');
+      console.error('Create conversation error:', err);
+    }
+  };
+
+  const handleNewConversation = () => {
+    const name = window.prompt('Name this conversation', 'New Conversation');
+    if (name === null) return;
+    createAndSelectConversation(name.trim() || undefined);
+  };
+
+  const handleRenameConversation = async (id: number, name: string) => {
+    try {
+      await api.updateConversation(id, { name });
+      setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, name } : c)));
+    } catch (err) {
+      setError('Error renaming conversation');
+      console.error('Rename conversation error:', err);
+    }
+  };
+
+  const handleDeleteConversation = async (id: number) => {
+    try {
+      await api.deleteConversation(id);
+      const remaining = conversations.filter((c) => c.id !== id);
+      setConversations(remaining);
+
+      if (id === activeConversationId) {
+        if (remaining.length > 0) {
+          await selectConversation(remaining[0].id);
+        } else {
+          await createAndSelectConversation();
         }
-      } catch (err) {
-        console.error('Error loading system prompt:', err);
       }
-    };
-
-    loadSystemPrompt();
-  }, []);
-
+    } catch (err) {
+      setError('Error deleting conversation');
+      console.error('Delete conversation error:', err);
+    }
+  };
 
   // Update system prompt
   const updateSystemPrompt = async () => {
-    if (!systemPrompt.trim()) return;
+    if (!systemPrompt.trim() || !activeConversationId) return;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/system-prompt`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ prompt: systemPrompt })
-      });
+      await api.updateConversation(activeConversationId, { systemPrompt });
+    } catch (err) {
+      setError('Error updating system prompt');
+      console.error('Update system prompt error:', err);
+    }
+  };
 
-      if (response.ok) {
-        console.log('System prompt updated successfully');
-      } else {
-        const errorData = await response.json();
-        console.error('Error updating system prompt:', errorData);
-      }
-    } catch (error) {
-      console.error('Fetch error updating system prompt:', error);
+  const handleModelChange = (model: string) => {
+    setSelectedModel(model);
+    if (activeConversationId) {
+      api.updateConversation(activeConversationId, { model }).catch((err) => {
+        console.error('Update model error:', err);
+      });
     }
   };
 
   const sendMessage = async () => {
-    if (!inputText.trim() || isLoading) return;
+    if (!inputText.trim() || isLoading || !activeConversationId) return;
 
+    const text = inputText;
+    setInputText('');
     setIsLoading(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/chat`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: inputText,
-          model: selectedModel
-        })
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        setMessages(prev => [
-          ...prev,
-          { role: 'user', content: inputText },
-          { role: 'assistant', content: data.content }
-        ]);
-        setInputText('');
-      } else {
-        console.error('Error:', data);
-      }
-    } catch (error) {
-      console.error('Fetch error:', error);
+      await api.sendMessage(activeConversationId, text, selectedModel);
+      const conversation = await api.getConversation(activeConversationId);
+      setMessages(conversation.messages);
+      setConversations((prev) =>
+        prev
+          .map((c) => (c.id === activeConversationId ? { ...c, updated_at: conversation.updatedAt } : c))
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      );
+    } catch (err) {
+      setError('Error sending message');
+      console.error('Send message error:', err);
     } finally {
       setIsLoading(false);
     }
   };
-
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -149,65 +198,78 @@ const App = () => {
         </div>
       )}
 
-      <div className="mt-4">
-        {models.length > 0 && (
-          <div className="mb-3">
-            <Label htmlFor="model-select">Model</Label>
-            <select
-              id="model-select"
-              value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
-              className="w-full p-2 border rounded-md"
-            >
-              {models.map((model) => (
-                <option key={model} value={model}>
-                  {model}
-                </option>
-              ))}
-            </select>
+      <div className="flex gap-6 mt-4 items-start">
+        <ConversationList
+          conversations={conversations}
+          activeId={activeConversationId}
+          onSelect={selectConversation}
+          onCreate={handleNewConversation}
+          onRename={handleRenameConversation}
+          onDelete={handleDeleteConversation}
+        />
+
+        <div className="flex-1 min-w-0">
+          {models.length > 0 && (
+            <div className="mb-3">
+              <Label htmlFor="model-select">Model</Label>
+              <select
+                id="model-select"
+                value={selectedModel}
+                onChange={(e) => handleModelChange(e.target.value)}
+                className="w-full p-2 border rounded-md"
+              >
+                {models.map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* System Prompt Section */}
+          <div className="mb-4 p-4 border rounded-md">
+            <h2 className="text-lg font-semibold mb-2">System Prompt</h2>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={systemPrompt}
+                onChange={(e) => setSystemPrompt(e.target.value)}
+                placeholder="Enter system prompt..."
+                className="flex-1 p-2 border rounded-md"
+              />
+              <button
+                onClick={updateSystemPrompt}
+                className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600"
+              >
+                Update
+              </button>
+            </div>
           </div>
-        )}
-      </div>
 
-      {/* System Prompt Section */}
-      <div className="mb-4 p-4 border rounded-md">
-        <h2 className="text-lg font-semibold mb-2">System Prompt</h2>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={systemPrompt}
-            onChange={(e) => setSystemPrompt(e.target.value)}
-            placeholder="Enter system prompt..."
-            className="flex-1 p-2 border rounded-md"
+          <div className="chat-container">
+            {messages.map((msg, index) => (
+              <Message
+                ref={lastMsgRef}
+                key={msg.id}
+                msg={msg}
+                isLast={index === messages.length - 1}
+                showSummaryDivider={index > 0 && messages[index - 1].summarized === 1 && msg.summarized === 0}
+              />
+            ))}
+          </div>
+          <ChatForm
+            inputText={inputText}
+            setInputText={setInputText}
+            selectedModel={selectedModel}
+            setSelectedModel={setSelectedModel}
+            models={models}
+            isLoading={isLoading}
+            sendMessage={sendMessage}
+            handleKeyPress={handleKeyPress}
           />
-          <button
-            onClick={updateSystemPrompt}
-            className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600"
-          >
-            Update
-          </button>
         </div>
-        <p className="mt-2 text-sm text-gray-600">
-          Current system prompt: {systemPrompt || 'System Default'}
-        </p>
       </div>
-
-      <div className="chat-container">
-        {messages.map((msg, index) => (
-          <Message ref={lastMsgRef} key={index} msg={msg} isLast={index === messages.length - 1} />
-
-        ))}
-      </div>
-      <ChatForm
-        inputText={inputText}
-        setInputText={setInputText}
-        selectedModel={selectedModel}
-        setSelectedModel={setSelectedModel}
-        models={models}
-        isLoading={isLoading}
-        sendMessage={sendMessage}
-        handleKeyPress={handleKeyPress}
-      />
     </div>
   );
 };

@@ -8,13 +8,16 @@ Current features include:
 
 - Ability to change models during runtime
 - Ability to change system prompt during runtime
+- Multiple named conversations, each with their own history, model, and system prompt
+- Persistent memory: conversation history is sent to the model every turn and survives server restarts (SQLite, stored in `server/data/`)
+- Long conversations auto-summarize older turns into a running memory once they approach the model's usable context, so history doesn't get silently truncated
 - Quick startup and teardown
 - Simple but clean UI using [Tailwind css](https://tailwindcss.com/) and [shadcn](https://ui.shadcn.com/) components
 
 Notes:
 
-- Storage is a WIP, so be sure to save any work before refreshing the UI or shutting down the server.
-- There is also no working memory, so it's recommended to copy and paste the output into the prompt for concept permanence. Adding the option to do this automatically is on my TODOs.
+- Conversation memory tuning lives in `server/.env`: `CONTEXT_CHAR_BUDGET` (rough char budget before older turns get summarized, ~4 chars/token) and `KEEP_RECENT_MESSAGES` (turns always kept verbatim).
+- `server/data/assistant.db` is the source of truth for all conversations; back it up by copying that one file.
 - This is all done on a Manjaro Linux distro and has not been tested on Ubuntu.
 - The gpu accelerator is setup for Nvidia
 
@@ -56,6 +59,12 @@ docker compose up -d --force-recreate --build
 
 # Cache cleanup
 docker builder prune
+
+# assistant_server keeps its own node_modules in a named volume (server_node_modules)
+# so native deps like better-sqlite3 don't get shadowed by the host's build. After
+# changing server/package.json, drop just that volume so it rebuilds (leaves the
+# ollama_assistant volume and server/data sqlite file untouched):
+docker compose down assistant_server && docker volume rm assistant_server_node_modules && docker compose up -d --build
 
 # View running containers
 docker-compose ps

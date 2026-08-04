@@ -1,5 +1,8 @@
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /app
+
+# better-sqlite3 needs a compiler toolchain if no prebuilt binary matches musl/node-abi
+RUN apk add --no-cache python3 make g++
 
 # Copy manifests first for better layer caching
 COPY package*.json ./
@@ -12,12 +15,10 @@ ENV NODE_ENV=development
 ENV PORT=3031
 EXPOSE 3031
 
-# Create non-root user for security
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nextjs -u 1001
-
-# Switch to non-root user
-USER nextjs
+# node:22-alpine ships a built-in non-root "node" user at uid 1000, matching the
+# host user that owns the bind-mounted ./server dir — needed so the app can
+# write the sqlite file under /app/data at runtime.
+USER node
 
 # Run with ts-node-dev or nodemon
 CMD ["npm", "run", "dev"]

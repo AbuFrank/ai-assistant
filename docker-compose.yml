@@ -30,7 +30,11 @@ services:
       dockerfile: Dockerfile.dev
     volumes:
       - ./server:/app
-    env_file: 
+      # Keep the image's own (musl-built) node_modules instead of letting the
+      # bind mount above shadow it with the host's glibc-built copy — needed
+      # now that better-sqlite3 is a native dependency.
+      - server_node_modules:/app/node_modules
+    env_file:
       - ./server/.env
     ports:
       - "3031:3031"
@@ -61,3 +65,4 @@ networks:
 
 volumes:
   ollama_assistant:
+  server_node_modules:
