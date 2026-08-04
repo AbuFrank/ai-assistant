@@ -65,15 +65,18 @@ docker-compose ps
 
 ```bash
 # pull a model into the docker container
-docker exec -it <container_name> ollama pull <model>
+docker exec -it ollama_assistant ollama pull <model>
 
 # even better symlink from a global system model
 
 # verify the model exists
-docker exec -it <container_name> ollama list
+docker exec -it ollama_assistant ollama list
 
 # or more directly
 docker exec -it ollama_assistant ls -la /root/.ollama/models/
+
+# rm models
+docker exec -it ollama_assistant ollama rm <model1> <model2>
 ```
 
 ## Adding a quick startup script to zbash

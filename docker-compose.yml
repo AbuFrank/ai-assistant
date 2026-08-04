@@ -7,19 +7,15 @@ services:
     volumes:
       - ollama_assistant:/root/.ollama
       - ~/ai/models:/root/.ollama/models
-      - /usr/lib/libcuda.so.1:/usr/lib/x86_64-linux-gnu/libcuda.so.1
-      - /opt/cuda/targets/x86_64-linux/lib/libcudart.so.12:/usr/lib/x86_64-linux-gnu/libcudart.so.12
     environment:
-      - OLLAMA_HOST=0.0.0.0:11434
-      - NVIDIA_VISIBLE_DEVICES=all
-      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
-      - OLLAMA_LLM_LIBRARY=cuda
-      - OLLAMA_KEEP_ALIVE=30s
-      - OLLAMA_GPU=true
-      - OLLAMA_MAX_LOADED_MODELS=1
+      OLLAMA_HOST: 0.0.0.0:11434
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      OLLAMA_KEEP_ALIVE: 30s
+      OLLAMA_MAX_LOADED_MODELS: 1
     restart: unless-stopped
-    networks: 
-     - assistant_net
+    networks:
+      - assistant_net
     deploy:
       resources:
         reservations:
