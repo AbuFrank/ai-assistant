@@ -22,9 +22,16 @@ export interface Conversation {
     model: string;
     systemPrompt: string;
     summary: string;
+    numCtx: number;
     createdAt: string;
     updatedAt: string;
     messages: Message[];
+}
+
+export interface NumCtxLimits {
+    min: number;
+    max: number;
+    default: number;
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -44,7 +51,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     return data as T;
 }
 
-export const getModels = () => request<{ models: string[] }>('/models');
+export const getModels = () => request<{ models: string[]; numCtxLimits: NumCtxLimits }>('/models');
 
 export const listConversations = () =>
     request<{ conversations: ConversationSummary[] }>('/conversations');
@@ -52,7 +59,7 @@ export const listConversations = () =>
 export const getConversation = (id: number) =>
     request<Conversation>(`/conversations/${id}`);
 
-export const createConversation = (params: { name?: string; model?: string; systemPrompt?: string }) =>
+export const createConversation = (params: { name?: string; model?: string; systemPrompt?: string; numCtx?: number }) =>
     request<Conversation>('/conversations', {
         method: 'POST',
         body: JSON.stringify(params),
@@ -60,7 +67,7 @@ export const createConversation = (params: { name?: string; model?: string; syst
 
 export const updateConversation = (
     id: number,
-    params: { name?: string; model?: string; systemPrompt?: string }
+    params: { name?: string; model?: string; systemPrompt?: string; numCtx?: number }
 ) =>
     request<Conversation>(`/conversations/${id}`, {
         method: 'PATCH',

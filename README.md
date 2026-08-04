@@ -8,7 +8,8 @@ Current features include:
 
 - Ability to change models during runtime
 - Ability to change system prompt during runtime
-- Multiple named conversations, each with their own history, model, and system prompt
+- Ability to change a conversation's context size (`num_ctx`) during runtime, within a server-enforced VRAM guardrail
+- Multiple named conversations, each with their own history, model, system prompt, and context size
 - Persistent memory: conversation history is sent to the model every turn and survives server restarts (SQLite, stored in `server/data/`)
 - Long conversations auto-summarize older turns into a running memory once they approach the model's usable context, so history doesn't get silently truncated
 - Changing a conversation's system prompt resets its active context (old turns are excluded from future prompts and marked in the UI with a "context reset" divider) so a new persona isn't biased by turns written under the old one
@@ -18,7 +19,8 @@ Current features include:
 
 Notes:
 
-- Conversation memory tuning lives in `server/.env`: `CONTEXT_CHAR_BUDGET` (rough char budget before older turns get summarized, ~4 chars/token) and `KEEP_RECENT_MESSAGES` (turns always kept verbatim).
+- Conversation memory tuning lives in `server/.env`: `CONTEXT_CHAR_BUDGET` (rough char budget before older turns get summarized, ~4 chars/token) and `KEEP_RECENT_MESSAGES` (turns always kept verbatim). The effective budget for a given conversation is also capped to 75% of its own `num_ctx` (in chars), whichever is smaller — so a conversation with a small context size summarizes sooner rather than silently overflowing.
+- Each conversation has its own `num_ctx` (context window, in tokens) sent to Ollama on every request — editable per-conversation in the UI. `server/.env` sets the guardrails around it: `DEFAULT_NUM_CTX` (what new conversations get if unset, default 32768) and `MAX_NUM_CTX` (hard ceiling any conversation can be set to, default 131072) so a conversation can't accidentally be configured to overrun your GPU's VRAM. `MAX_NUM_CTX` is a blunt, model-agnostic ceiling, not a real VRAM calculation — a large model at `MAX_NUM_CTX` can still OOM; lower it to match your card and typical model size, and use `docker exec ollama_assistant ollama ps` to check actual VRAM residency after changing it. Previously `num_ctx` wasn't sent to Ollama at all, so every model silently used Ollama's own default context (commonly 2048–4096 tokens) no matter how big the `CONTEXT_CHAR_BUDGET` was set.
 - `MODEL` / `SYSTEM_PROMPT` in `server/.env` are optional defaults used only when creating a conversation without explicit values — each conversation ultimately needs its own model and system prompt before you can send messages to it, and the UI will prompt for them if missing.
 - `VITE_ASSISTANT_NAME` in `frontend/.env` sets the assistant's display name in the UI (defaults to "Assistant").
 - `server/data/assistant.db` is the source of truth for all conversations; back it up by copying that one file, or run `npm run db:dump` (from `server/`, on the host) to get a readable `server/data/dump.txt` SQL dump.
@@ -102,6 +104,7 @@ docker exec -it ollama_assistant ollama rm <model1> <model2>
 - **Loads**: `docker exec ollama_assistant ollama run <model> "test"` — actually loads it into GPU and generates, catching load failures before you rely on it mid-conversation.
 - **Loaded right now**: `docker exec ollama_assistant ollama ps` — shows what's actually resident in VRAM at this moment.
 - **If a load fails**: `docker compose logs ollama_assistant --tail=100` has the full llama.cpp load trace (layer offload counts, VRAM buffer sizes, the actual CUDA/gguf error) — much more detail than the generic error the app surfaces.
+- **All models at once**: `./scripts/check-models.sh [num_ctx]` loads every model `ollama list` knows about (one at a time, since `OLLAMA_MAX_LOADED_MODELS=1`) and reports pass/fail plus the `ollama ps` line for each — the fastest way to catch an unsupported architecture (e.g. after pulling a model newer than your Ollama version) across your whole library instead of one at a time.
 
 ## Verifying which model is actually in use
 
@@ -109,6 +112,7 @@ docker exec -it ollama_assistant ollama rm <model1> <model2>
 - **Per-response**: `POST /conversations/:id/messages` returns `{content, model, summarized}` — `model` is exactly what produced that reply.
 - **API**: `curl http://localhost:3031/conversations/<id>` returns the conversation's `model` field directly.
 - **Server logs**: each turn logs `Chosen model ==>  <name>` — `docker compose logs -f assistant_server`.
+- **Any conversation edit**: changing model, name, system prompt, or `num_ctx` (e.g. via the dropdown) logs `Conversation <id> updated ==>  <diff>` immediately, without needing to send a message first.
 - **Ollama itself** (ground truth): `docker exec -it ollama_assistant ollama ps` shows what's actually loaded and running in GPU memory right now.
 
 ## Adding a quick startup script to zbash

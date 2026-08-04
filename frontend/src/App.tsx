@@ -6,7 +6,7 @@ import { ModeToggle } from './components/theme/mode-toggle';
 import { ConversationList } from './components/conversations/conversation-list';
 import { NewConversationDialog } from './components/conversations/new-conversation-dialog';
 import * as api from './lib/api';
-import type { ConversationSummary, Message as ApiMessage } from './lib/api';
+import type { ConversationSummary, Message as ApiMessage, NumCtxLimits } from './lib/api';
 
 const App = () => {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -15,7 +15,9 @@ const App = () => {
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [models, setModels] = useState<string[]>([]);
+  const [numCtxLimits, setNumCtxLimits] = useState<NumCtxLimits | null>(null);
   const [selectedModel, setSelectedModel] = useState('');
+  const [numCtx, setNumCtx] = useState(0);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [hasMemorySummary, setHasMemorySummary] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +29,10 @@ const App = () => {
   // Load available models on component mount
   useEffect(() => {
     api.getModels()
-      .then((data) => setModels(data.models || []))
+      .then((data) => {
+        setModels(data.models || []);
+        setNumCtxLimits(data.numCtxLimits || null);
+      })
       .catch((err) => {
         setError('Error loading models');
         console.error('Models loading error:', err);
@@ -73,6 +78,7 @@ const App = () => {
       setMessages(conversation.messages);
       setSystemPrompt(conversation.systemPrompt);
       setSelectedModel(conversation.model);
+      setNumCtx(conversation.numCtx);
       setHasMemorySummary(Boolean(conversation.summary));
     } catch (err) {
       setError('Error loading conversation');
@@ -80,7 +86,7 @@ const App = () => {
     }
   };
 
-  const createAndSelectConversation = async (params: { name?: string; model?: string; systemPrompt?: string } = {}) => {
+  const createAndSelectConversation = async (params: { name?: string; model?: string; systemPrompt?: string; numCtx?: number } = {}) => {
     try {
       const conversation = await api.createConversation(params);
       setConversations((prev) => [
@@ -97,6 +103,7 @@ const App = () => {
       setMessages(conversation.messages);
       setSystemPrompt(conversation.systemPrompt);
       setSelectedModel(conversation.model);
+      setNumCtx(conversation.numCtx);
       setHasMemorySummary(Boolean(conversation.summary));
     } catch (err) {
       setError('Error creating conversation');
@@ -104,7 +111,7 @@ const App = () => {
     }
   };
 
-  const handleCreateConversation = async (params: { name: string; model: string; systemPrompt: string }) => {
+  const handleCreateConversation = async (params: { name: string; model: string; systemPrompt: string; numCtx: number }) => {
     await createAndSelectConversation(params);
   };
 
@@ -157,6 +164,16 @@ const App = () => {
     if (activeConversationId) {
       api.updateConversation(activeConversationId, { model }).catch((err) => {
         console.error('Update model error:', err);
+      });
+    }
+  };
+
+  const handleNumCtxChange = (nextNumCtx: number) => {
+    setNumCtx(nextNumCtx);
+    if (activeConversationId) {
+      api.updateConversation(activeConversationId, { numCtx: nextNumCtx }).catch((err) => {
+        setError('Error updating context size');
+        console.error('Update num_ctx error:', err);
       });
     }
   };
@@ -225,6 +242,7 @@ const App = () => {
           onOpenChange={setIsNewConversationOpen}
           models={models}
           defaultModel={selectedModel}
+          numCtxLimits={numCtxLimits || undefined}
           onCreate={handleCreateConversation}
         />
 
@@ -246,6 +264,25 @@ const App = () => {
               </select>
             </div>
           )}
+
+          <div className="mb-3">
+            <Label htmlFor="num-ctx-input">Context size (tokens)</Label>
+            <input
+              id="num-ctx-input"
+              type="number"
+              min={numCtxLimits?.min}
+              max={numCtxLimits?.max}
+              step={512}
+              value={numCtx}
+              onChange={(e) => handleNumCtxChange(Number(e.target.value))}
+              className="w-full p-2 border rounded-md"
+            />
+            {numCtxLimits && (
+              <p className="text-xs text-muted-foreground">
+                Bigger uses more GPU VRAM per turn. Allowed range: {numCtxLimits.min.toLocaleString()}–{numCtxLimits.max.toLocaleString()} tokens.
+              </p>
+            )}
+          </div>
 
           {/* System Prompt Section */}
           <div className="mb-4 p-4 border rounded-md">

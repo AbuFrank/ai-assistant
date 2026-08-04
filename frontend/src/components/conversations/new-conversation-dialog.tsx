@@ -17,17 +17,20 @@ export const NewConversationDialog = ({
     onOpenChange,
     models,
     defaultModel,
+    numCtxLimits,
     onCreate,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     models: string[];
     defaultModel?: string;
-    onCreate: (params: { name: string; model: string; systemPrompt: string }) => Promise<void>;
+    numCtxLimits?: { min: number; max: number; default: number };
+    onCreate: (params: { name: string; model: string; systemPrompt: string; numCtx: number }) => Promise<void>;
 }) => {
     const [name, setName] = useState("");
     const [model, setModel] = useState("");
     const [systemPrompt, setSystemPrompt] = useState("");
+    const [numCtx, setNumCtx] = useState(numCtxLimits?.default ?? 16384);
     const [isCreating, setIsCreating] = useState(false);
 
     useEffect(() => {
@@ -35,6 +38,7 @@ export const NewConversationDialog = ({
             setName("");
             setModel(defaultModel || models[0] || "");
             setSystemPrompt("");
+            setNumCtx(numCtxLimits?.default ?? 16384);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
@@ -46,6 +50,7 @@ export const NewConversationDialog = ({
                 name: name.trim(),
                 model,
                 systemPrompt: systemPrompt.trim(),
+                numCtx,
             });
             onOpenChange(false);
         } finally {
@@ -94,6 +99,24 @@ export const NewConversationDialog = ({
                     )}
 
                     <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="new-convo-num-ctx">Context size (tokens)</Label>
+                        <Input
+                            id="new-convo-num-ctx"
+                            type="number"
+                            min={numCtxLimits?.min}
+                            max={numCtxLimits?.max}
+                            step={512}
+                            value={numCtx}
+                            onChange={(e) => setNumCtx(Number(e.target.value))}
+                        />
+                        {numCtxLimits && (
+                            <p className="text-xs text-muted-foreground">
+                                Bigger uses more GPU VRAM per turn. Allowed range: {numCtxLimits.min.toLocaleString()}–{numCtxLimits.max.toLocaleString()} tokens.
+                            </p>
+                        )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
                         <Label htmlFor="new-convo-prompt">System prompt</Label>
                         <Textarea
                             id="new-convo-prompt"
@@ -112,7 +135,14 @@ export const NewConversationDialog = ({
                     <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isCreating}>
                         Cancel
                     </Button>
-                    <Button onClick={handleCreate} disabled={isCreating || !systemPrompt.trim()}>
+                    <Button
+                        onClick={handleCreate}
+                        disabled={
+                            isCreating ||
+                            !systemPrompt.trim() ||
+                            (numCtxLimits ? numCtx < numCtxLimits.min || numCtx > numCtxLimits.max : false)
+                        }
+                    >
                         {isCreating ? "Creating..." : "Create"}
                     </Button>
                 </DialogFooter>

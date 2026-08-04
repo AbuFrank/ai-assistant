@@ -57,6 +57,15 @@ const OLLAMA_URL =
 const CHOSEN_MODEL = process.env.MODEL;
 const SYSTEM_PROMPT = process.env.SYSTEM_PROMPT;
 
+// num_ctx (tokens) guardrails: DEFAULT is what new conversations get unless
+// they set their own; MAX is a hard ceiling so a conversation can't be set to
+// a context size that overruns the GPU's VRAM. MAX is a blunt, model-agnostic
+// ceiling — a large model at MAX_NUM_CTX can still exceed VRAM; check
+// `docker exec ollama_assistant ollama ps` after changing it.
+const DEFAULT_NUM_CTX = Number(process.env.DEFAULT_NUM_CTX || 32768);
+const MAX_NUM_CTX = Number(process.env.MAX_NUM_CTX || 65536);
+const MIN_NUM_CTX = 512;
+
 if (!CHOSEN_MODEL || !SYSTEM_PROMPT) {
   console.warn('No default MODEL/SYSTEM_PROMPT set in .env — each conversation must set its own before sending messages.');
 }
@@ -66,6 +75,21 @@ console.log('PORT:', PORT);
 console.log('OLLAMA_URL:', OLLAMA_URL);
 console.log('MODEL:', CHOSEN_MODEL);
 console.log('SYSTEM_PROMPT length:', SYSTEM_PROMPT?.length);
+console.log('DEFAULT_NUM_CTX:', DEFAULT_NUM_CTX, '| MAX_NUM_CTX:', MAX_NUM_CTX);
+
+// Validates a user-supplied num_ctx against the guardrail bounds. Returns the
+// resolved value, or an error message if the input is out of bounds/invalid.
+function resolveNumCtx(value: unknown, fallback: number): { value: number } | { error: string } {
+  if (value === undefined) return { value: fallback };
+
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < MIN_NUM_CTX || n > MAX_NUM_CTX) {
+    return {
+      error: `num_ctx must be an integer between ${MIN_NUM_CTX} and ${MAX_NUM_CTX} (guardrail set via MAX_NUM_CTX)`,
+    };
+  }
+  return { value: n };
+}
 
 // Type definitions
 interface ChatChoice {
@@ -101,6 +125,7 @@ function serializeConversation(conversation: db.Conversation) {
     model: conversation.model,
     systemPrompt: conversation.system_prompt,
     summary: conversation.summary,
+    numCtx: conversation.num_ctx,
     createdAt: conversation.created_at,
     updatedAt: conversation.updated_at,
   };
@@ -126,7 +151,10 @@ app.get("/models", async (_req: Request, res: Response) => {
       .map(model => model.name)
       .filter(Boolean);
 
-    res.json({ models: names });
+    res.json({
+      models: names,
+      numCtxLimits: { min: MIN_NUM_CTX, max: MAX_NUM_CTX, default: DEFAULT_NUM_CTX },
+    });
   } catch (error) {
     console.error('Models endpoint error:', error);
     res.status(500).json({
@@ -144,12 +172,18 @@ app.get("/conversations", (_req: Request, res: Response) => {
 // Create a conversation, defaulting to the .env model/system prompt
 app.post("/conversations", (req: Request, res: Response) => {
   try {
-    const { name, model, systemPrompt } = req.body ?? {};
+    const { name, model, systemPrompt, numCtx } = req.body ?? {};
+
+    const resolvedNumCtx = resolveNumCtx(numCtx, DEFAULT_NUM_CTX);
+    if ("error" in resolvedNumCtx) {
+      return res.status(400).json({ error: "INVALID_NUM_CTX", detail: resolvedNumCtx.error });
+    }
 
     const conversation = db.createConversation(
       typeof name === "string" && name.trim() ? name.trim() : "New Conversation",
       typeof model === "string" && model.trim() ? model.trim() : (CHOSEN_MODEL || ""),
-      typeof systemPrompt === "string" && systemPrompt.trim() ? systemPrompt : (SYSTEM_PROMPT || "")
+      typeof systemPrompt === "string" && systemPrompt.trim() ? systemPrompt : (SYSTEM_PROMPT || ""),
+      resolvedNumCtx.value
     );
 
     res.status(201).json({ ...serializeConversation(conversation), messages: [] });
@@ -177,14 +211,26 @@ app.get("/conversations/:id", (req: Request, res: Response) => {
 // Rename / change model / change system prompt
 app.patch("/conversations/:id", (req: Request, res: Response) => {
   const id = Number(req.params.id);
-  const { name, model, systemPrompt } = req.body ?? {};
+  const { name, model, systemPrompt, numCtx } = req.body ?? {};
 
   const existing = db.getConversation(id);
   if (!existing) {
     return res.status(404).json({ error: "Conversation not found" });
   }
 
-  db.updateConversation(id, { name, model, systemPrompt });
+  const resolvedNumCtx = resolveNumCtx(numCtx, existing.num_ctx);
+  if ("error" in resolvedNumCtx) {
+    return res.status(400).json({ error: "INVALID_NUM_CTX", detail: resolvedNumCtx.error });
+  }
+
+  const changes: string[] = [];
+  if (typeof model === "string" && model !== existing.model) changes.push(`model ${existing.model} -> ${model}`);
+  if (typeof name === "string" && name !== existing.name) changes.push(`name ${existing.name} -> ${name}`);
+  if (typeof systemPrompt === "string" && systemPrompt !== existing.system_prompt) changes.push("systemPrompt changed");
+  if (resolvedNumCtx.value !== existing.num_ctx) changes.push(`num_ctx ${existing.num_ctx} -> ${resolvedNumCtx.value}`);
+  if (changes.length > 0) console.log(`Conversation ${id} updated ==> `, changes.join(", "));
+
+  db.updateConversation(id, { name, model, systemPrompt, numCtx: resolvedNumCtx.value });
 
   // A changed system prompt starts a fresh context: old turns and the memory
   // summary were shaped by the old persona and would otherwise anchor the
@@ -242,9 +288,9 @@ app.post("/conversations/:id/messages", async (req: Request, res: Response) => {
       text
     );
 
-    console.log('Chosen model ==> ', chosenModel);
+    console.log('Chosen model ==> ', chosenModel, '| num_ctx ==> ', conversation.num_ctx);
 
-    const content = await callOllamaChat(chosenModel, messages);
+    const content = await callOllamaChat(chosenModel, messages, conversation.num_ctx);
     db.addMessage(id, "assistant", content);
 
     return res.json({ content, model: chosenModel, summarized: summarizedThisTurn });

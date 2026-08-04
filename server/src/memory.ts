@@ -7,8 +7,14 @@ import {
 } from "./db";
 
 const OLLAMA_URL = process.env.OLLAMA_URL || "http://ollama_assistant:11434";
-const CONTEXT_CHAR_BUDGET = Number(process.env.CONTEXT_CHAR_BUDGET || 24000);
+const CONTEXT_CHAR_BUDGET = Number(process.env.CONTEXT_CHAR_BUDGET || 393216);
 const KEEP_RECENT_MESSAGES = Number(process.env.KEEP_RECENT_MESSAGES || 8);
+
+// Rough chars-per-token estimate for English text, and the fraction of a
+// conversation's num_ctx we'll actually let history fill — the rest is
+// headroom for the model's response plus prompt/template overhead.
+const CHARS_PER_TOKEN = 4;
+const CONTEXT_SAFETY_FRACTION = 0.75;
 
 const SUMMARY_INSTRUCTION =
   "You maintain a running memory summary for an ongoing roleplay/creative-writing conversation. " +
@@ -22,7 +28,11 @@ export interface ChatMessage {
 
 export class UpstreamError extends Error {}
 
-export async function callOllamaChat(model: string, messages: ChatMessage[]): Promise<string> {
+export async function callOllamaChat(
+  model: string,
+  messages: ChatMessage[],
+  numCtx: number
+): Promise<string> {
   const response = await fetch(`${OLLAMA_URL}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -30,7 +40,7 @@ export async function callOllamaChat(model: string, messages: ChatMessage[]): Pr
       model,
       messages,
       stream: false,
-      options: { temperature: 0.9, top_p: 0.9 },
+      options: { temperature: 0.9, top_p: 0.9, num_ctx: numCtx },
     }),
   });
 
@@ -60,10 +70,14 @@ async function summarizeOldMessages(conversation: Conversation, toSummarize: Mes
 
   const prompt = `Existing memory summary:\n${conversation.summary || "(none yet)"}\n\nNew conversation turns to fold in:\n${transcript}\n\nRespond with only the updated memory summary.`;
 
-  const updated = await callOllamaChat(conversation.model, [
-    { role: "system", content: SUMMARY_INSTRUCTION },
-    { role: "user", content: prompt },
-  ]);
+  const updated = await callOllamaChat(
+    conversation.model,
+    [
+      { role: "system", content: SUMMARY_INSTRUCTION },
+      { role: "user", content: prompt },
+    ],
+    conversation.num_ctx
+  );
 
   return updated.trim();
 }
@@ -84,7 +98,16 @@ export async function buildContext(
   const excessCount = active.length - KEEP_RECENT_MESSAGES;
   let summarizedThisTurn = false;
 
-  if (estimatedChars > CONTEXT_CHAR_BUDGET && excessCount > 0) {
+  // Never let the budget assume more room than this conversation's actual
+  // num_ctx provides — otherwise a conversation with a small num_ctx would
+  // keep accumulating history well past what Ollama can actually see,
+  // and older turns would get silently dropped instead of summarized.
+  const effectiveBudget = Math.min(
+    CONTEXT_CHAR_BUDGET,
+    conversation.num_ctx * CHARS_PER_TOKEN * CONTEXT_SAFETY_FRACTION
+  );
+
+  if (estimatedChars > effectiveBudget && excessCount > 0) {
     const toSummarize = active.slice(0, excessCount);
     const toKeep = active.slice(excessCount);
 

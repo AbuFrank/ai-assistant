@@ -9,6 +9,10 @@ const db = new Database(path.join(DATA_DIR, "assistant.db"));
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 
+// Default num_ctx (in tokens) for conversations that don't set their own.
+// Baked into the column default so it also applies to existing rows migrated below.
+const DEFAULT_NUM_CTX = Number(process.env.DEFAULT_NUM_CTX || 32768);
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS conversations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -16,6 +20,7 @@ db.exec(`
     model TEXT NOT NULL,
     system_prompt TEXT NOT NULL,
     summary TEXT NOT NULL DEFAULT '',
+    num_ctx INTEGER NOT NULL DEFAULT ${DEFAULT_NUM_CTX},
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
@@ -32,12 +37,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id);
 `);
 
+// Migrate DBs created before num_ctx existed (CREATE TABLE IF NOT EXISTS above
+// won't add it to an already-existing conversations table).
+const conversationColumns = db.prepare(`PRAGMA table_info(conversations)`).all() as { name: string }[];
+if (!conversationColumns.some((c) => c.name === "num_ctx")) {
+  db.exec(`ALTER TABLE conversations ADD COLUMN num_ctx INTEGER NOT NULL DEFAULT ${DEFAULT_NUM_CTX}`);
+}
+
 export interface Conversation {
   id: number;
   name: string;
   model: string;
   system_prompt: string;
   summary: string;
+  num_ctx: number;
   created_at: string;
   updated_at: string;
 }
@@ -57,7 +70,7 @@ const stmts = {
   ),
   getConversation: db.prepare(`SELECT * FROM conversations WHERE id = ?`),
   insertConversation: db.prepare(
-    `INSERT INTO conversations (name, model, system_prompt) VALUES (@name, @model, @systemPrompt)`
+    `INSERT INTO conversations (name, model, system_prompt, num_ctx) VALUES (@name, @model, @systemPrompt, @numCtx)`
   ),
   deleteConversation: db.prepare(`DELETE FROM conversations WHERE id = ?`),
   touchConversation: db.prepare(
@@ -88,14 +101,19 @@ export function getConversation(id: number): Conversation | undefined {
   return stmts.getConversation.get(id) as Conversation | undefined;
 }
 
-export function createConversation(name: string, model: string, systemPrompt: string): Conversation {
-  const info = stmts.insertConversation.run({ name, model, systemPrompt });
+export function createConversation(
+  name: string,
+  model: string,
+  systemPrompt: string,
+  numCtx: number = DEFAULT_NUM_CTX
+): Conversation {
+  const info = stmts.insertConversation.run({ name, model, systemPrompt, numCtx });
   return getConversation(Number(info.lastInsertRowid))!;
 }
 
 export function updateConversation(
   id: number,
-  fields: { name?: string; model?: string; systemPrompt?: string }
+  fields: { name?: string; model?: string; systemPrompt?: string; numCtx?: number }
 ): Conversation | undefined {
   const existing = getConversation(id);
   if (!existing) return undefined;
@@ -103,10 +121,11 @@ export function updateConversation(
   const name = fields.name ?? existing.name;
   const model = fields.model ?? existing.model;
   const systemPrompt = fields.systemPrompt ?? existing.system_prompt;
+  const numCtx = fields.numCtx ?? existing.num_ctx;
 
   db.prepare(
-    `UPDATE conversations SET name = ?, model = ?, system_prompt = ?, updated_at = datetime('now') WHERE id = ?`
-  ).run(name, model, systemPrompt, id);
+    `UPDATE conversations SET name = ?, model = ?, system_prompt = ?, num_ctx = ?, updated_at = datetime('now') WHERE id = ?`
+  ).run(name, model, systemPrompt, numCtx, id);
 
   return getConversation(id);
 }
