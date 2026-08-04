@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { cn } from "@/lib/utils";
@@ -18,13 +19,24 @@ export const ConversationList = ({
     onRename: (id: number, name: string) => void;
     onDelete: (id: number) => void;
 }) => {
-    const handleRename = (e: React.MouseEvent, conversation: ConversationSummary) => {
+    const [editingId, setEditingId] = useState<number | null>(null);
+    const [editingValue, setEditingValue] = useState("");
+
+    const startEditing = (e: React.MouseEvent, conversation: ConversationSummary) => {
         e.stopPropagation();
-        const name = window.prompt("Rename conversation", conversation.name);
-        if (name && name.trim() && name.trim() !== conversation.name) {
-            onRename(conversation.id, name.trim());
-        }
+        setEditingId(conversation.id);
+        setEditingValue(conversation.name);
     };
+
+    const commitEditing = (conversation: ConversationSummary) => {
+        const trimmed = editingValue.trim();
+        if (trimmed && trimmed !== conversation.name) {
+            onRename(conversation.id, trimmed);
+        }
+        setEditingId(null);
+    };
+
+    const cancelEditing = () => setEditingId(null);
 
     const handleDelete = (e: React.MouseEvent, conversation: ConversationSummary) => {
         e.stopPropagation();
@@ -45,36 +57,69 @@ export const ConversationList = ({
                     <p className="text-sm text-muted-foreground">No conversations yet.</p>
                 )}
 
-                {conversations.map((conversation) => (
-                    <div
-                        key={conversation.id}
-                        onClick={() => onSelect(conversation.id)}
-                        className={cn(
-                            "group flex items-center justify-between rounded-md px-2 py-1.5 cursor-pointer text-sm",
-                            conversation.id === activeId
-                                ? "bg-accent text-accent-foreground"
-                                : "hover:bg-accent/50"
-                        )}
-                    >
-                        <span className="truncate">{conversation.name}</span>
-                        <span className="hidden group-hover:flex gap-1 shrink-0">
-                            <button
-                                onClick={(e) => handleRename(e, conversation)}
-                                className="text-muted-foreground hover:text-foreground"
-                                title="Rename"
-                            >
-                                <Pencil className="size-3.5" />
-                            </button>
-                            <button
-                                onClick={(e) => handleDelete(e, conversation)}
-                                className="text-muted-foreground hover:text-destructive"
-                                title="Delete"
-                            >
-                                <Trash2 className="size-3.5" />
-                            </button>
-                        </span>
-                    </div>
-                ))}
+                {conversations.map((conversation) => {
+                    const isEditing = editingId === conversation.id;
+
+                    return (
+                        <div
+                            key={conversation.id}
+                            onClick={() => !isEditing && onSelect(conversation.id)}
+                            className={cn(
+                                "group flex items-center justify-between rounded-md px-2 py-1.5 cursor-pointer text-sm",
+                                conversation.id === activeId
+                                    ? "bg-accent text-accent-foreground"
+                                    : "hover:bg-accent/50"
+                            )}
+                        >
+                            {isEditing ? (
+                                <input
+                                    value={editingValue}
+                                    onChange={(e) => setEditingValue(e.target.value)}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onBlur={() => commitEditing(conversation)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            commitEditing(conversation);
+                                        } else if (e.key === "Escape") {
+                                            e.preventDefault();
+                                            cancelEditing();
+                                        }
+                                    }}
+                                    autoFocus
+                                    className="flex-1 min-w-0 bg-transparent border-b border-ring outline-none text-sm"
+                                />
+                            ) : (
+                                <span
+                                    className="truncate"
+                                    onDoubleClick={(e) => startEditing(e, conversation)}
+                                    title="Double-click to rename"
+                                >
+                                    {conversation.name}
+                                </span>
+                            )}
+
+                            {!isEditing && (
+                                <span className="hidden group-hover:flex gap-1 shrink-0">
+                                    <button
+                                        onClick={(e) => startEditing(e, conversation)}
+                                        className="text-muted-foreground hover:text-foreground"
+                                        title="Rename"
+                                    >
+                                        <Pencil className="size-3.5" />
+                                    </button>
+                                    <button
+                                        onClick={(e) => handleDelete(e, conversation)}
+                                        className="text-muted-foreground hover:text-destructive"
+                                        title="Delete"
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                    </button>
+                                </span>
+                            )}
+                        </div>
+                    );
+                })}
             </div>
         </div>
     );

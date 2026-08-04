@@ -152,7 +152,7 @@ app.post("/conversations", (req: Request, res: Response) => {
       typeof systemPrompt === "string" && systemPrompt.trim() ? systemPrompt : (SYSTEM_PROMPT as string)
     );
 
-    res.status(201).json(serializeConversation(conversation));
+    res.status(201).json({ ...serializeConversation(conversation), messages: [] });
   } catch (error) {
     console.error('Create conversation error:', error);
     res.status(500).json({ error: "Server error", detail: String(error) });

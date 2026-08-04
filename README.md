@@ -88,6 +88,23 @@ docker exec -it ollama_assistant ls -la /root/.ollama/models/
 docker exec -it ollama_assistant ollama rm <model1> <model2>
 ```
 
+## Verifying available models
+
+"Listed" isn't the same as "loadable" — a model can show up below and still fail to load (mid-pull, VRAM contention, etc, especially since `OLLAMA_MAX_LOADED_MODELS=1` means switching models evicts whatever was loaded before). In increasing order of certainty:
+
+- **Listed**: `curl http://localhost:3031/models` (what populates the UI dropdown) or `docker exec ollama_assistant ollama list` — confirms the manifest exists, not that it'll actually load.
+- **Loads**: `docker exec ollama_assistant ollama run <model> "test"` — actually loads it into GPU and generates, catching load failures before you rely on it mid-conversation.
+- **Loaded right now**: `docker exec ollama_assistant ollama ps` — shows what's actually resident in VRAM at this moment.
+- **If a load fails**: `docker compose logs ollama_assistant --tail=100` has the full llama.cpp load trace (layer offload counts, VRAM buffer sizes, the actual CUDA/gguf error) — much more detail than the generic error the app surfaces.
+
+## Verifying which model is actually in use
+
+- **UI**: the "Model" dropdown above the chat shows the active conversation's current model.
+- **Per-response**: `POST /conversations/:id/messages` returns `{content, model, summarized}` — `model` is exactly what produced that reply.
+- **API**: `curl http://localhost:3031/conversations/<id>` returns the conversation's `model` field directly.
+- **Server logs**: each turn logs `Chosen model ==>  <name>` — `docker compose logs -f assistant_server`.
+- **Ollama itself** (ground truth): `docker exec -it ollama_assistant ollama ps` shows what's actually loaded and running in GPU memory right now.
+
 ## Adding a quick startup script to zbash
 
 ```zsh

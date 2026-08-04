@@ -4,6 +4,7 @@ import { Label } from './components/ui/label';
 import { ChatForm } from './components/form/chat-form';
 import { ModeToggle } from './components/theme/mode-toggle';
 import { ConversationList } from './components/conversations/conversation-list';
+import { NewConversationDialog } from './components/conversations/new-conversation-dialog';
 import * as api from './lib/api';
 import type { ConversationSummary, Message as ApiMessage } from './lib/api';
 
@@ -17,6 +18,7 @@ const App = () => {
   const [selectedModel, setSelectedModel] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isNewConversationOpen, setIsNewConversationOpen] = useState(false);
 
   const lastMsgRef = useRef<HTMLDivElement | null>(null);
   const bootstrappedRef = useRef(false);
@@ -76,9 +78,9 @@ const App = () => {
     }
   };
 
-  const createAndSelectConversation = async (name?: string) => {
+  const createAndSelectConversation = async (params: { name?: string; model?: string; systemPrompt?: string } = {}) => {
     try {
-      const conversation = await api.createConversation({ name });
+      const conversation = await api.createConversation(params);
       setConversations((prev) => [
         {
           id: conversation.id,
@@ -99,10 +101,8 @@ const App = () => {
     }
   };
 
-  const handleNewConversation = () => {
-    const name = window.prompt('Name this conversation', 'New Conversation');
-    if (name === null) return;
-    createAndSelectConversation(name.trim() || undefined);
+  const handleCreateConversation = async (params: { name: string; model: string; systemPrompt: string }) => {
+    await createAndSelectConversation(params);
   };
 
   const handleRenameConversation = async (id: number, name: string) => {
@@ -203,9 +203,17 @@ const App = () => {
           conversations={conversations}
           activeId={activeConversationId}
           onSelect={selectConversation}
-          onCreate={handleNewConversation}
+          onCreate={() => setIsNewConversationOpen(true)}
           onRename={handleRenameConversation}
           onDelete={handleDeleteConversation}
+        />
+
+        <NewConversationDialog
+          open={isNewConversationOpen}
+          onOpenChange={setIsNewConversationOpen}
+          models={models}
+          defaultModel={selectedModel}
+          onCreate={handleCreateConversation}
         />
 
         <div className="flex-1 min-w-0">
@@ -248,7 +256,7 @@ const App = () => {
           </div>
 
           <div className="chat-container">
-            {messages.map((msg, index) => (
+            {(messages ?? []).map((msg, index) => (
               <Message
                 ref={lastMsgRef}
                 key={msg.id}
