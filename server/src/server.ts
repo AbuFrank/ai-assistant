@@ -52,6 +52,8 @@ app.use(express.json({ limit: "1mb" }));
 app.use("/", express.static(path.join(__dirname, "../public")));
 
 const PORT = Number(process.env.PORT || 3031);
+// Binds server to local even if run with npm run dev directly
+const HOST = process.env.HOST || "127.0.0.1";
 const OLLAMA_URL =
   process.env.OLLAMA_URL || "http://ollama_assistant:11434";
 const CHOSEN_MODEL = process.env.MODEL;
@@ -308,7 +310,7 @@ app.post("/conversations/:id/messages", async (req: Request, res: Response) => {
   }
 });
 
-app.listen(PORT, "0.0.0.0", () => {
+app.listen(PORT, HOST, () => {
   console.log(`Ollama URL: ${OLLAMA_URL}`);
-  console.log(`Assistant listening on 0.0.0.0:${PORT}`);
+  console.log(`Assistant listening on ${HOST}:${PORT}`);
 });

@@ -36,6 +36,9 @@ services:
       - server_node_modules:/app/node_modules
     env_file:
       - ./server/.env
+    environment:
+      # For dockererized server, host should be 0.0.0.0
+      HOST: 0.0.0.0
     ports:
       - "127.0.0.1:3031:3031"
     depends_on:
