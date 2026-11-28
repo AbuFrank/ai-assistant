@@ -168,6 +168,18 @@ const App = () => {
     }
   };
 
+  // A conversation can reference a model that's no longer installed (or none
+  // at all). A <select> whose value matches no option *displays* the first
+  // option while state keeps the stale value, and re-picking that displayed
+  // option fires no onChange — so the UI shows one model but sends another.
+  // Snap to an installed model and persist it.
+  useEffect(() => {
+    if (activeConversationId && models.length > 0 && !models.includes(selectedModel)) {
+      handleModelChange(models[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeConversationId, models, selectedModel]);
+
   const handleNumCtxChange = (nextNumCtx: number) => {
     setNumCtx(nextNumCtx);
     if (activeConversationId) {
