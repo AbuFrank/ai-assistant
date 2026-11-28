@@ -32,6 +32,17 @@ Notes:
 ```bash
 docker
 docker-compose
+# for nvidia gpus
+nvidia-container-toolkit
+```
+
+## Configure docker to "see" nvidia gpu (one time setup)
+
+```bash
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo systemctl restart docker
+# test successful configuration
+docker run --rm --gpus all ubuntu nvidia-smi
 ```
 
 ## Installation
@@ -117,16 +128,18 @@ docker exec -it ollama_assistant ollama rm <model1> <model2>
 
 ## Adding a quick startup script to zbash
 
+Replace text inside of `<>` with the actual path.
+
 ```zsh
 assistant() {
-  cd ~/ai/assistant
+  cd ~/<path/to/ai-assistant/>
   if [[ "$1" == "true" ]]; then
     code .
   fi
   docker compose up -d --build && docker compose logs -f assistant_server
 }
 stopassistant() {
-  cd ~/ai/assistant/
+  cd ~/<path/to/ai-assistant/>
   docker compose down
 }
 ```

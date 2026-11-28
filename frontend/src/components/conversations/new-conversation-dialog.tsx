@@ -60,7 +60,7 @@ export const NewConversationDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent>
+            <DialogContent className="max-h-[100vh] overflow-scroll">
                 <DialogHeader>
                     <DialogTitle>New conversation</DialogTitle>
                     <DialogDescription>
